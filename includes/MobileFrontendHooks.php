@@ -36,6 +36,7 @@ use MediaWiki\Page\Hook\ArticleParserOptionsHook;
 use MediaWiki\Page\Hook\BeforeDisplayNoArticleTextHook;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
+use MediaWiki\Parser\ParserOutputFlags;
 use MediaWiki\Preferences\Hook\GetPreferencesHook;
 use MediaWiki\RecentChanges\Hook\RecentChange_saveHook;
 use MediaWiki\RecentChanges\RecentChange;
@@ -749,8 +750,8 @@ class MobileFrontendHooks implements
 		}
 
 		if ( $displayMobileView ) {
-			// Adds inline script to allow opening of sections while JS is still loading
-			if ( $this->shouldUseParsoid( $out->getTitle() ) ) {
+			// Adds inline script to allow opening of sections while JS is still loading.
+			if ( $out->getMetadata()->getOutputFlag( ParserOutputFlags::USE_PARSOID ) ) {
 				// Append so this runs after any copy embedded in HTML from MobileFrontendContentProvider.
 				$out->addHTML( self::interimTogglingSupportForParsoid() );
 			} else {
@@ -899,11 +900,12 @@ class MobileFrontendHooks implements
 	 * @param ParserOptions $parserOptions
 	 */
 	public function onArticleParserOptions( Article $article, ParserOptions $parserOptions ) {
-		// set the collapsible sections parser flag so that section content is wrapped in a div for easier targeting
-		// only if we're in mobile view and parsoid is enabled
-		if ( $this->mobileContext->shouldDisplayMobileView() && $this->shouldUseParsoid( $article->getTitle() ) ) {
-			$title = $article->getTitle();
-			$namespace = $title->getNamespace();
+		// Ask Parsoid to wrap section contents in a <div>.
+		// This is set whatever parser will be used, but only Parsoid's
+		// HandleParsoidSectionLinks output stage reads this option;
+		// thus it never enters the cache key of a legacy parse.
+		if ( $this->mobileContext->shouldDisplayMobileView() ) {
+			$namespace = $article->getTitle()->getNamespace();
 			$namespacesWithoutCollapsibleSections = $this->config->get( 'MFNamespacesWithoutCollapsibleSections' );
 
 			// Don't enable collapsible sections for certain namespaces
@@ -911,18 +913,6 @@ class MobileFrontendHooks implements
 				$parserOptions->setCollapsibleSections();
 			}
 		}
-	}
-
-	private function shouldUseParsoid( Title $title ): bool {
-		// while the parser is actively being migrated, we rely on the ParserMigration extension for using Parsoid
-		if ( ExtensionRegistry::getInstance()->isLoaded( 'ParserMigration' ) ) {
-			$context = $this->mobileContext;
-			$oracle = MediaWikiServices::getInstance()->getService( 'ParserMigration.Oracle' );
-
-			return $oracle->shouldUseParsoid( $context->getUser(), $context->getRequest(), $title );
-
-		}
-		return false;
 	}
 
 	/**
